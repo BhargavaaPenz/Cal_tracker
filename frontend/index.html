@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Food Analyzer</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header>
+    <h1>Food Analyzer</h1>
+    <p class="subtitle">Live camera • Capture • Retake • Predict</p>
+</header>
+
+<main>
+
+    <!-- CAMERA CARD -->
+    <section class="card camera-card">
+
+        <!-- LIVE VIDEO -->
+        <video id="video" autoplay playsinline></video>
+
+        <!-- CAPTURED IMAGE PREVIEW -->
+        <img id="captured-img" class="hidden"/>
+
+        <!-- BUTTONS -->
+        <div class="btn-row">
+            <button id="capture-btn">📸 Take Photo</button>
+            <button id="retake-btn" class="hidden">↩️ Retake</button>
+            <button id="predict-btn" class="hidden">Predict</button>
+        </div>
+
+    </section>
+
+    <!-- RESULTS CARD -->
+    <section class="card results-card">
+        <h2>Prediction</h2>
+        <p id="food">Food: -</p>
+        <p id="confidence">Confidence: -</p>
+
+        <h2>Nutrition</h2>
+        <p id="calories">Calories: -</p>
+        <p id="protein">Protein: - g</p>
+        <p id="carbs">Carbs: - g</p>
+        <p id="fat">Fat: - g</p>
+        <p id="fiber">Fiber: - g</p>
+        <p id="sugar">Sugar: - g</p>
+    </section>
+
+</main>
+
+<script src="script.js"></script>
+</body>
+</html>
