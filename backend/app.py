@@ -1,12 +1,12 @@
+
+import sys, os
+sys.path.insert(0, os.path.dirname(__file__))
+
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
+from model import load_model, predict_image
+from food_macros import FOOD_MACROS
 
-from .model import load_model, predict_image
-from .food_macros import FOOD_MACROS
-
-
-
-import os
 
 # -------------------------
 # Paths
