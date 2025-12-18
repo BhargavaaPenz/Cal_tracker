@@ -1,12 +1,12 @@
-
-import sys, os
-sys.path.insert(0, os.path.dirname(__file__))
-
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
+
+# Because gunicorn runs from /app/backend
+# these imports will ALWAYS resolve correctly
 from model import load_model, predict_image
 from food_macros import FOOD_MACROS
 
+import os
 
 # -------------------------
 # Paths
@@ -21,7 +21,7 @@ app = Flask(__name__)
 CORS(app)
 
 # -------------------------
-# Load model ONCE
+# Load model ONCE at startup
 # -------------------------
 print("🔄 Loading EfficientNet model...")
 model, class_names = load_model()
@@ -62,18 +62,21 @@ def predict():
             class_names=class_names
         )
 
-        macros = FOOD_MACROS.get(food_label, {
-            "calories": 0,
-            "protein": 0,
-            "carbs": 0,
-            "fat": 0,
-            "fiber": 0,
-            "sugar": 0
-        })
+        macros = FOOD_MACROS.get(
+            food_label,
+            {
+                "calories": 0,
+                "protein": 0,
+                "carbs": 0,
+                "fat": 0,
+                "fiber": 0,
+                "sugar": 0
+            }
+        )
 
         return jsonify({
             "food": food_label,
-            "confidence": round(confidence, 4),
+            "confidence": round(float(confidence), 4),
             "calories": macros["calories"],
             "protein": macros["protein"],
             "carbs": macros["carbs"],
