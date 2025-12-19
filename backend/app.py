@@ -1,75 +1,83 @@
 import os
-import io
+from flask import Flask, request, jsonify, send_from_directory
+from flask_cors import CORS
 
-import torch
-import torch.nn as nn
-from PIL import Image
-from torchvision import transforms, models
+from backend.model import load_model, predict_image
+from backend.food_macros import FOOD_MACROS
 
-
-# -------- Paths (works on Render) --------
+# -------------------------
+# Paths
+# -------------------------
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-WEIGHTS_PATH = os.path.join(BASE_DIR, "model.pth")
-CLASSES_PATH = os.path.join(BASE_DIR, "class_names.txt")
+FRONTEND_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "frontend"))
 
-DEVICE = torch.device("cpu")  # Render free = CPU
+# -------------------------
+# Create Flask app at import time (Gunicorn needs this)
+# -------------------------
+app = Flask(__name__)
+CORS(app)
 
+# -------------------------
+# Lazy-load model (prevents "app not found" if model load fails)
+# -------------------------
+_model = None
+_class_names = None
 
-def _load_class_names():
-    with open(CLASSES_PATH, "r", encoding="utf-8") as f:
-        return [line.strip() for line in f if line.strip()]
+def _ensure_model_loaded():
+    global _model, _class_names
+    if _model is None or _class_names is None:
+        print("🔄 Loading model...")
+        _model, _class_names = load_model()
+        print("✅ Model loaded")
 
+@app.get("/")
+def serve_frontend():
+    return send_from_directory(FRONTEND_DIR, "index.html")
 
-def load_model():
-    """
-    Returns: (model, class_names)
-    """
-    class_names = _load_class_names()
+@app.get("/<path:path>")
+def serve_static(path):
+    return send_from_directory(FRONTEND_DIR, path)
 
-    # ---- EfficientNet-B0 backbone (common) ----
-    # If your weights were trained on effnet-b0, this matches most setups.
-    model = models.efficientnet_b0(weights=None)
+@app.get("/ping")
+def ping():
+    return "ok", 200
 
-    # Replace classifier head to match Food-101
-    in_features = model.classifier[1].in_features
-    model.classifier[1] = nn.Linear(in_features, len(class_names))
+@app.post("/predict")
+def predict():
+    try:
+        if "image" not in request.files:
+            return jsonify({"error": "No image uploaded"}), 400
 
-    # Load weights
-    state = torch.load(WEIGHTS_PATH, map_location=DEVICE)
-    # state might be full dict or state_dict
-    if isinstance(state, dict) and "state_dict" in state:
-        state = state["state_dict"]
-    model.load_state_dict(state, strict=True)
+        _ensure_model_loaded()
 
-    model.to(DEVICE)
-    model.eval()
+        image_bytes = request.files["image"].read()
 
-    return model, class_names
+        food_label, confidence = predict_image(
+            image_bytes=image_bytes,
+            model=_model,
+            class_names=_class_names
+        )
 
+        macros = FOOD_MACROS.get(food_label, {
+            "calories": 0,
+            "protein": 0,
+            "carbs": 0,
+            "fat": 0,
+            "fiber": 0,
+            "sugar": 0
+        })
 
-# Preprocess must match training
-_transform = transforms.Compose([
-    transforms.Resize((224, 224)),
-    transforms.ToTensor(),
-    transforms.Normalize(
-        mean=[0.485, 0.456, 0.406],
-        std=[0.229, 0.224, 0.225]
-    )
-])
+        return jsonify({
+            "food": food_label,
+            "confidence": round(float(confidence), 4),
+            "calories": macros.get("calories", 0),
+            "protein": macros.get("protein", 0),
+            "carbs": macros.get("carbs", 0),
+            "fat": macros.get("fat", 0),
+            "fiber": macros.get("fiber", 0),
+            "sugar": macros.get("sugar", 0),
+        }), 200
 
-
-@torch.no_grad()
-def predict_image(image_bytes, model, class_names):
-    """
-    image_bytes: raw bytes from uploaded file
-    returns: (label, confidence_float_0_to_1)
-    """
-    img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    x = _transform(img).unsqueeze(0).to(DEVICE)
-
-    logits = model(x)
-    probs = torch.softmax(logits, dim=1)[0]
-    conf, idx = torch.max(probs, dim=0)
-
-    label = class_names[int(idx.item())]
-    return label, float(conf.item())
+    except Exception as e:
+        print("❌ Prediction error:", repr(e))
+        return jsonify({"error": str(e)}), 500
