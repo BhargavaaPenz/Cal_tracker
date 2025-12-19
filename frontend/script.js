@@ -33,31 +33,25 @@ navigator.mediaDevices.getUserMedia({ video: true })
 // CAPTURE FRAME
 // ----------------------------
 captureBtn.addEventListener("click", () => {
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
 
-    const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(video, 0, 0);
 
-    const ctx = canvas.getContext("2d");
-    ctx.drawImage(video, 0, 0);
+  canvas.toBlob(blob => {
+    capturedBlob = blob;
 
-    canvas.toBlob(blob => {
-        capturedBlob = blob;
+    capturedImg.src = URL.createObjectURL(blob);
+    capturedImg.classList.remove("hidden");
 
-        // Show captured image
-        capturedImg.src = URL.createObjectURL(blob);
-        capturedImg.classList.remove("hidden");
+    video.classList.add("hidden");
 
-        // Hide live video
-        video.classList.add("hidden");
-
-        // Switch buttons
-        captureBtn.classList.add("hidden");
-        retakeBtn.classList.remove("hidden");
-        predictBtn.classList.remove("hidden");
-
-    }, "image/jpeg");
-
+    captureBtn.classList.add("hidden");
+    retakeBtn.classList.remove("hidden");
+    predictBtn.classList.remove("hidden");
+  }, "image/jpeg");
 });
 
 
@@ -65,12 +59,12 @@ captureBtn.addEventListener("click", () => {
 // RETAKE PHOTO
 // ----------------------------
 retakeBtn.addEventListener("click", () => {
-    capturedImg.classList.add("hidden");
-    video.classList.remove("hidden");
+  capturedImg.classList.add("hidden");
+  video.classList.remove("hidden");
 
-    captureBtn.classList.remove("hidden");
-    retakeBtn.classList.add("hidden");
-    predictBtn.classList.add("hidden");
+  captureBtn.classList.remove("hidden");
+  retakeBtn.classList.add("hidden");
+  predictBtn.classList.add("hidden");
 });
 
 
@@ -78,37 +72,37 @@ retakeBtn.addEventListener("click", () => {
 // PREDICT PHOTO
 // ----------------------------
 predictBtn.addEventListener("click", () => {
+  if (!capturedBlob) {
+    alert("No image captured.");
+    return;
+  }
 
-    if (!capturedBlob) {
-        alert("No image captured.");
-        return;
-    }
+  const formData = new FormData();
+  formData.append("image", capturedBlob, "capture.jpg");
 
-    const formData = new FormData();
-    formData.append("image", capturedBlob, "capture.jpg");
-
-    fetch("/predict", {
-        method: "POST",
-        body: formData,
-    })
+  // ✅ IMPORTANT: same-origin request for Render
+  fetch("/predict", {
+    method: "POST",
+    body: formData,
+  })
     .then(res => res.json())
     .then(data => {
-        if (data.error) {
-            alert("Prediction failed.");
-            console.error(data.error);
-            return;
-        }
+      if (data.error) {
+        alert("Prediction failed.");
+        console.error(data.error);
+        return;
+      }
 
-        const formatted = data.food.replace(/_/g, " ").toUpperCase();
+      const formatted = (data.food || "").replace(/_/g, " ").toUpperCase();
 
-        foodEl.textContent = `Food: ${formatted}`;
-        confidenceEl.textContent = `Confidence: ${(data.confidence * 100).toFixed(1)}%`;
-        calEl.textContent = `Calories: ${data.calories}`;
-        proteinEl.textContent = `Protein: ${data.protein} g`;
-        carbsEl.textContent = `Carbs: ${data.carbs} g`;
-        fatEl.textContent = `Fat: ${data.fat} g`;
-        fiberEl.textContent = `Fiber: ${data.fiber} g`;
-        sugarEl.textContent = `Sugar: ${data.sugar} g`;
+      foodEl.textContent = `Food: ${formatted}`;
+      confidenceEl.textContent = `Confidence: ${(data.confidence * 100).toFixed(1)}%`;
+      calEl.textContent = `Calories: ${data.calories}`;
+      proteinEl.textContent = `Protein: ${data.protein} g`;
+      carbsEl.textContent = `Carbs: ${data.carbs} g`;
+      fatEl.textContent = `Fat: ${data.fat} g`;
+      fiberEl.textContent = `Fiber: ${data.fiber} g`;
+      sugarEl.textContent = `Sugar: ${data.sugar} g`;
     })
     .catch(err => console.error(err));
 });

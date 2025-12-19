@@ -1,90 +1,75 @@
-from flask import Flask, request, jsonify, send_from_directory
-from flask_cors import CORS
-
-# Because gunicorn runs from /app/backend
-# these imports will ALWAYS resolve correctly
-from model import load_model, predict_image
-from food_macros import FOOD_MACROS
-
 import os
+import io
 
-# -------------------------
-# Paths
-# -------------------------
+import torch
+import torch.nn as nn
+from PIL import Image
+from torchvision import transforms, models
+
+
+# -------- Paths (works on Render) --------
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-FRONTEND_DIR = os.path.join(BASE_DIR, "..", "frontend")
+WEIGHTS_PATH = os.path.join(BASE_DIR, "model.pth")
+CLASSES_PATH = os.path.join(BASE_DIR, "class_names.txt")
 
-# -------------------------
-# App setup
-# -------------------------
-app = Flask(__name__)
-CORS(app)
+DEVICE = torch.device("cpu")  # Render free = CPU
 
-# -------------------------
-# Load model ONCE at startup
-# -------------------------
-print("🔄 Loading EfficientNet model...")
-model, class_names = load_model()
-print("✅ Model loaded successfully")
 
-# -------------------------
-# Serve Frontend
-# -------------------------
-@app.route("/", methods=["GET"])
-def serve_frontend():
-    return send_from_directory(FRONTEND_DIR, "index.html")
+def _load_class_names():
+    with open(CLASSES_PATH, "r", encoding="utf-8") as f:
+        return [line.strip() for line in f if line.strip()]
 
-@app.route("/<path:path>")
-def serve_static(path):
-    return send_from_directory(FRONTEND_DIR, path)
 
-# -------------------------
-# Health check
-# -------------------------
-@app.route("/ping", methods=["GET"])
-def ping():
-    return "ok", 200
+def load_model():
+    """
+    Returns: (model, class_names)
+    """
+    class_names = _load_class_names()
 
-# -------------------------
-# Prediction API
-# -------------------------
-@app.route("/predict", methods=["POST"])
-def predict():
-    try:
-        if "image" not in request.files:
-            return jsonify({"error": "No image uploaded"}), 400
+    # ---- EfficientNet-B0 backbone (common) ----
+    # If your weights were trained on effnet-b0, this matches most setups.
+    model = models.efficientnet_b0(weights=None)
 
-        image_bytes = request.files["image"].read()
+    # Replace classifier head to match Food-101
+    in_features = model.classifier[1].in_features
+    model.classifier[1] = nn.Linear(in_features, len(class_names))
 
-        food_label, confidence = predict_image(
-            image_bytes=image_bytes,
-            model=model,
-            class_names=class_names
-        )
+    # Load weights
+    state = torch.load(WEIGHTS_PATH, map_location=DEVICE)
+    # state might be full dict or state_dict
+    if isinstance(state, dict) and "state_dict" in state:
+        state = state["state_dict"]
+    model.load_state_dict(state, strict=True)
 
-        macros = FOOD_MACROS.get(
-            food_label,
-            {
-                "calories": 0,
-                "protein": 0,
-                "carbs": 0,
-                "fat": 0,
-                "fiber": 0,
-                "sugar": 0
-            }
-        )
+    model.to(DEVICE)
+    model.eval()
 
-        return jsonify({
-            "food": food_label,
-            "confidence": round(float(confidence), 4),
-            "calories": macros["calories"],
-            "protein": macros["protein"],
-            "carbs": macros["carbs"],
-            "fat": macros["fat"],
-            "fiber": macros["fiber"],
-            "sugar": macros["sugar"]
-        })
+    return model, class_names
 
-    except Exception as e:
-        print("❌ Prediction error:", e)
-        return jsonify({"error": str(e)}), 500
+
+# Preprocess must match training
+_transform = transforms.Compose([
+    transforms.Resize((224, 224)),
+    transforms.ToTensor(),
+    transforms.Normalize(
+        mean=[0.485, 0.456, 0.406],
+        std=[0.229, 0.224, 0.225]
+    )
+])
+
+
+@torch.no_grad()
+def predict_image(image_bytes, model, class_names):
+    """
+    image_bytes: raw bytes from uploaded file
+    returns: (label, confidence_float_0_to_1)
+    """
+    img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    x = _transform(img).unsqueeze(0).to(DEVICE)
+
+    logits = model(x)
+    probs = torch.softmax(logits, dim=1)[0]
+    conf, idx = torch.max(probs, dim=0)
+
+    label = class_names[int(idx.item())]
+    return label, float(conf.item())
