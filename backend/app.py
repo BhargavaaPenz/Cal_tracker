@@ -12,13 +12,13 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 FRONTEND_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "frontend"))
 
 # -------------------------
-# Create Flask app at import time (Gunicorn needs this)
+# Create Flask app (Gunicorn needs this symbol at import time)
 # -------------------------
 app = Flask(__name__)
 CORS(app)
 
 # -------------------------
-# Lazy-load model (prevents "app not found" if model load fails)
+# Lazy-load model (so server boots even if model load is slow)
 # -------------------------
 _model = None
 _class_names = None
@@ -30,17 +30,21 @@ def _ensure_model_loaded():
         _model, _class_names = load_model()
         print("✅ Model loaded")
 
+
 @app.get("/")
 def serve_frontend():
     return send_from_directory(FRONTEND_DIR, "index.html")
+
 
 @app.get("/<path:path>")
 def serve_static(path):
     return send_from_directory(FRONTEND_DIR, path)
 
+
 @app.get("/ping")
 def ping():
     return "ok", 200
+
 
 @app.post("/predict")
 def predict():
