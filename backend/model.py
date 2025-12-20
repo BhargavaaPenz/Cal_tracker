@@ -1,8 +1,8 @@
-import os
 import io
+import os
 
 import torch
-import torch.nn as nn
+import torch.nn.functional as F
 from PIL import Image
 from torchvision import transforms, models
 
@@ -10,15 +10,15 @@ from torchvision import transforms, models
 # Absolute paths (Render-safe)
 # -------------------------
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MODEL_PATH = os.path.join(BASE_DIR, "model.pth")
+MODEL_PATH = os.path.join(BASE_DIR, "model.pth")          # your effnet weights (rename if needed)
 CLASS_NAMES_PATH = os.path.join(BASE_DIR, "class_names.txt")
 
-DEVICE = torch.device("cpu")  # Render free tier = CPU
+DEVICE = torch.device("cpu")
 
 
 def load_class_names():
     if not os.path.exists(CLASS_NAMES_PATH):
-        raise FileNotFoundError(f"class_names.txt not found at: {CLASS_NAMES_PATH}")
+        raise FileNotFoundError(f"Missing class_names.txt at: {CLASS_NAMES_PATH}")
 
     with open(CLASS_NAMES_PATH, "r", encoding="utf-8") as f:
         names = [line.strip() for line in f if line.strip()]
@@ -28,65 +28,59 @@ def load_class_names():
     return names
 
 
-def build_model(num_classes: int):
-    """
-    Build EfficientNet-B0 classifier for Food-101 (or your class count).
-    If you trained a different EfficientNet variant, tell me and I’ll swap 1 line.
-    """
+def create_model(num_classes: int):
     model = models.efficientnet_b0(weights=None)
-
     in_features = model.classifier[1].in_features
-    model.classifier[1] = nn.Linear(in_features, num_classes)
-
+    model.classifier[1] = torch.nn.Linear(in_features, num_classes)
     return model
 
 
+# ✅ EfficientNet expects ImageNet-style normalization in most transfer-learning setups
+# ✅ Resize(256) + CenterCrop(224) is the standard eval pipeline
+transform = transforms.Compose([
+    transforms.Resize(256),
+    transforms.CenterCrop(224),
+    transforms.ToTensor(),
+    transforms.Normalize(
+        mean=[0.485, 0.456, 0.406],
+        std=[0.229, 0.224, 0.225],
+    ),
+])
+
+
 def load_model():
-    """
-    Returns: (model, class_names)
-    """
     class_names = load_class_names()
+    num_classes = len(class_names)
 
     if not os.path.exists(MODEL_PATH):
-        raise FileNotFoundError(f"model.pth not found at: {MODEL_PATH}")
+        raise FileNotFoundError(f"Missing model weights at: {MODEL_PATH}")
 
-    model = build_model(num_classes=len(class_names))
+    model = create_model(num_classes).to(DEVICE)
 
-    state = torch.load(MODEL_PATH, map_location=DEVICE)
+    ckpt = torch.load(MODEL_PATH, map_location=DEVICE)
 
-    # handle checkpoints that wrap state_dict
-    if isinstance(state, dict) and "state_dict" in state:
-        state = state["state_dict"]
+    # handle checkpoints saved as {"state_dict": ...}
+    if isinstance(ckpt, dict) and "state_dict" in ckpt:
+        ckpt = ckpt["state_dict"]
 
-    model.load_state_dict(state, strict=True)
-    model.to(DEVICE)
+    model.load_state_dict(ckpt, strict=True)
     model.eval()
 
     return model, class_names
 
 
-# Image preprocessing (ImageNet normalization is standard for EfficientNet)
-_transform = transforms.Compose([
-    transforms.Resize((224, 224)),
-    transforms.ToTensor(),
-    transforms.Normalize(
-        mean=[0.485, 0.456, 0.406],
-        std=[0.229, 0.224, 0.225]
-    )
-])
-
-
-@torch.no_grad()
-def predict_image(image_bytes: bytes, model, class_names):
-    """
-    Returns: (predicted_label, confidence_float_0_to_1)
-    """
+def preprocess_image(image_bytes: bytes):
     img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    x = _transform(img).unsqueeze(0).to(DEVICE)
+    x = transform(img).unsqueeze(0)
+    return x.to(DEVICE)
 
-    logits = model(x)
-    probs = torch.softmax(logits, dim=1)[0]
-    conf, idx = torch.max(probs, dim=0)
 
-    label = class_names[int(idx.item())]
-    return label, float(conf.item())
+def predict_image(image_bytes: bytes, model, class_names):
+    tensor = preprocess_image(image_bytes)
+
+    with torch.no_grad():
+        output = model(tensor)
+        probs = F.softmax(output, dim=1)
+        prob, idx = torch.max(probs, 1)
+
+    return class_names[idx.item()], float(prob.item())
