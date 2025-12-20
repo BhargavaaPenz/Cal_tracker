@@ -51,6 +51,7 @@ captureBtn.addEventListener("click", () => {
     captureBtn.classList.add("hidden");
     retakeBtn.classList.remove("hidden");
     predictBtn.classList.remove("hidden");
+
   }, "image/jpeg");
 });
 
@@ -71,7 +72,7 @@ retakeBtn.addEventListener("click", () => {
 // ----------------------------
 // PREDICT PHOTO
 // ----------------------------
-predictBtn.addEventListener("click", () => {
+predictBtn.addEventListener("click", async () => {
   if (!capturedBlob) {
     alert("No image captured.");
     return;
@@ -80,29 +81,35 @@ predictBtn.addEventListener("click", () => {
   const formData = new FormData();
   formData.append("image", capturedBlob, "capture.jpg");
 
-  // ✅ IMPORTANT: same-origin request for Render
-  fetch("/predict", {
-    method: "POST",
-    body: formData,
-  })
-    .then(res => res.json())
-    .then(data => {
-      if (data.error) {
-        alert("Prediction failed.");
-        console.error(data.error);
-        return;
-      }
+  try {
+    // ✅ IMPORTANT: Use relative URL so it works on Render/HF/etc
+    const res = await fetch("/predict", {
+      method: "POST",
+      body: formData,
+    });
 
-      const formatted = (data.food || "").replace(/_/g, " ").toUpperCase();
+    // If backend throws 500, still parse message
+    const data = await res.json().catch(() => ({}));
 
-      foodEl.textContent = `Food: ${formatted}`;
-      confidenceEl.textContent = `Confidence: ${(data.confidence * 100).toFixed(1)}%`;
-      calEl.textContent = `Calories: ${data.calories}`;
-      proteinEl.textContent = `Protein: ${data.protein} g`;
-      carbsEl.textContent = `Carbs: ${data.carbs} g`;
-      fatEl.textContent = `Fat: ${data.fat} g`;
-      fiberEl.textContent = `Fiber: ${data.fiber} g`;
-      sugarEl.textContent = `Sugar: ${data.sugar} g`;
-    })
-    .catch(err => console.error(err));
+    if (!res.ok || data.error) {
+      console.error("Predict error:", data);
+      alert(`Prediction failed: ${data.error || "Server error"}`);
+      return;
+    }
+
+    const formatted = (data.food || "").replace(/_/g, " ").toUpperCase();
+
+    foodEl.textContent = `Food: ${formatted}`;
+    confidenceEl.textContent = `Confidence: ${(data.confidence * 100).toFixed(1)}%`;
+    calEl.textContent = `Calories: ${data.calories}`;
+    proteinEl.textContent = `Protein: ${data.protein} g`;
+    carbsEl.textContent = `Carbs: ${data.carbs} g`;
+    fatEl.textContent = `Fat: ${data.fat} g`;
+    fiberEl.textContent = `Fiber: ${data.fiber} g`;
+    sugarEl.textContent = `Sugar: ${data.sugar} g`;
+
+  } catch (err) {
+    console.error(err);
+    alert("Prediction failed: Network error");
+  }
 });
